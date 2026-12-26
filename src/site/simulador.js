@@ -5,6 +5,7 @@ import { ATAQUE_BASICO } from '../combat/balance.js';
 import { bonusDe, causarDano, criarParticipante, custoDe } from '../combat/motor.js';
 import { TALENTOS } from '../rpg/dados.js';
 import { derivados } from '../rpg/progressao.js';
+import { chanceDeVitoria, poderDe } from '../rpg/poder.js';
 import { getFicha } from '../rpg/ficha-service.js';
 import { ErroDeSite } from './service.js';
 
@@ -28,6 +29,8 @@ export function simular(db, userId, corpo = {}) {
     reducaoPct: inteiro(corpo.alvo?.reducaoPct, 0, 90, 0),
     esquivaPct: inteiro(corpo.alvo?.esquivaPct, 0, 90, 0),
   };
+  const bpJogador = poderDe(ficha).total;
+  const bpAlvo = inteiro(corpo.alvo?.bp, 1, 10_000_000, bpJogador);
   const nos = ids.map((id) => NOS[id]);
   const forma = corpo.forma ? NOS[String(corpo.forma)] : null;
   if (corpo.forma && (!forma || forma.tipo !== 'forma' || !ids.includes(forma.id))) throw new ErroDeSite('Transformação inválida para a simulação.');
@@ -61,5 +64,7 @@ export function simular(db, userId, corpo = {}) {
     bonus: bonusDe(jogador),
     formas: nos.filter((n) => n.tipo === 'forma').map((n) => ({ id: n.id, nome: n.nome })),
     alvo, golpes, avisos,
+    // estimativa pelo BP (a luta de verdade não usa BP): só orienta quem é o favorito
+    poder: { jogador: bpJogador, alvo: bpAlvo, vitoria: Math.round(chanceDeVitoria(bpJogador, bpAlvo) * 1000) / 10 },
   };
 }

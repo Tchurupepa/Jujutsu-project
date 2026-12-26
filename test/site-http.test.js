@@ -78,6 +78,10 @@ test('HTTP: link do /site → cookie → compra → saldo', async () => {
     assert.ok(linhas.every((l) => l.nome && typeof l.valor === 'string' && Array.isArray(l.fontes)));
     assert.equal(new Set(linhas.map((l) => l.nome)).size, linhas.length, 'cada status aparece uma vez só');
     assert.ok(e.char.atributos.flatMap((a) => a.aptidoes).every((a) => a.sigla.length === 3 && a.ajuda));
+    // a prévia do "+"+" vem pronta: Vitalidade +1 muda a Vida máxima em +5, e cada item traz o antes e o depois
+    const prevVit = e.char.atributos.find((a) => a.id === 'vitalidade').previa.find((x) => x.nome === 'Vida máxima');
+    assert.equal(Number(prevVit.para) - Number(prevVit.de), 5);
+    assert.ok(e.char.atributos.every((a) => a.previa.every((x) => x.nome && x.de !== x.para)));
     assert.ok(e.trees.filter((t) => t.variante).every((t) => t.raridade && t.resumo), 'toda variante traz raridade e resumo');
     // sem ponto no atributo da árvore (Kame bebe de Reserva de Ki) a compra é recusada; o ponto livre não paga nó
     const recusa = await post(base, '/api/buy', { arvore: 'tartaruga', no: 'ensinamentos_da_tartaruga' }, { Cookie: cookie });

@@ -2,7 +2,8 @@
 import { ARVORES, NOS, REGISTRO, regrasDe } from '../combat/arvores.js';
 import { INIMIGOS } from '../combat/balance.js';
 import { ATRIBUTOS, GRAUS, NOME_RARIDADE, RACAS, RARIDADES, TALENTOS, VARIANTES, nomeDoGrau, varianteDe } from '../rpg/dados.js';
-import { PESO_TALENTO, PITY } from '../rpg/balance.js';
+import { ATRIBUTO_TETO_NORMAL, ESCADA_RANKS, PESO_TALENTO, PITY } from '../rpg/balance.js';
+import { poderDe, rankDeAtributo } from '../rpg/poder.js';
 import { getFicha, pityDaConta, transacao } from '../rpg/ficha-service.js';
 import { avatarUrl } from '../rpg/avatar.js';
 import { listar } from '../rpg/inventario.js';
@@ -86,6 +87,11 @@ export function estado(db, userId) {
   const posse = lerPosse(db, userId);
   const efeitos = efeitoPorPonto();
   const apt = aptidoesDe(statusDe(ficha, [...posse.ids]));
+  // Prévia do "+": o que cada aptidão do atributo vira com 1 ponto a mais (só leitura; a conta é a mesma do Status, nada de regra nova).
+  const previaDe = (k) => {
+    const depois = aptidoesDe(statusDe({ ...ficha, atributos: { ...ficha.atributos, [k]: (ficha.atributos?.[k] ?? 0) + 1 } }, [...posse.ids])).aptidoes[k] ?? [];
+    return (apt.aptidoes[k] ?? []).map((atual, i) => ({ nome: atual.nome, de: atual.valor, para: depois[i].valor })).filter((x) => x.de !== x.para);
+  };
   const historico = historicoDe(db, userId);
   return {
     authenticated: true,
@@ -94,15 +100,17 @@ export function estado(db, userId) {
       nome: ficha.name, nivel: ficha.nivel, xp: ficha.xp, xpProximo: xpParaSubir(ficha.nivel), raca: RACAS[ficha.raca].nome, racaId: ficha.raca,
       variante: VARIANTES[ficha.raca]?.[varianteDe(ficha)]?.nome ?? null, varianteRaridade: NOME_RARIDADE[VARIANTES[ficha.raca]?.[varianteDe(ficha)]?.raridade] ?? null,
       tema: temaDe(ficha), avatar: avatarUrl(userId, ficha.avatar), zeni: ZENI_POR_ENQUANTO, pontos: ficha.pontos, gasto: posse.gasto, idade: ficha.age, historia: ficha.story, grau: nomeDoGrau(ficha.grau),
+      poder: poderDe(ficha),
       vidaMax: derivados(ficha).vidaMax, kiMax: derivados(ficha).kiMax, folegoMax: derivados(ficha).folegoMax,
       atributos: Object.entries(ATRIBUTOS).map(([k, nome]) => ({
-        id: k, nome, valor: ficha.atributos?.[k] ?? 0, saldoArvore: saldoDe(ficha, posse, k), investido: ficha.atrPontos?.[k] ?? 0, sigla: ATRIBUTO_INFO[k].sigla, resumo: ATRIBUTO_INFO[k].resumo, porPonto: efeitos[k] ?? [], aptidoes: apt.aptidoes[k] ?? [],
+        id: k, nome, valor: ficha.atributos?.[k] ?? 0, rank: rankDeAtributo(ficha.atributos?.[k] ?? 0), saldoArvore: saldoDe(ficha, posse, k), investido: ficha.atrPontos?.[k] ?? 0, sigla: ATRIBUTO_INFO[k].sigla, resumo: ATRIBUTO_INFO[k].resumo, porPonto: efeitos[k] ?? [], aptidoes: apt.aptidoes[k] ?? [], previa: previaDe(k),
       })),
       outros: apt.outros, proximoGrau: proximoGrauDe(ficha), lutas: historico.contagem, historico: historico.ultimas, conquistas: conquistasDe(ficha, [...posse.ids], historico.contagem),
       talento: TALENTOS[ficha.talento]
         ? { nome: TALENTOS[ficha.talento].nome, raridade: NOME_RARIDADE[ficha.talento_raridade] ?? NOME_RARIDADE[TALENTOS[ficha.talento].raridade], resumo: TALENTOS[ficha.talento].resumo }
         : null,
     },
+    escada: ESCADA_RANKS,
     inventario: listar(db, userId),
     guiaTracos: { ...guiaDeTracos(), meu: { id: ficha.talento, raridade: ficha.talento_raridade ?? TALENTOS[ficha.talento]?.raridade ?? null, pity: pityDaConta(db, userId) } },
     temas: Object.entries(TEMAS).map(([id, t]) => ({ id, nome: t.nome, resumo: t.resumo })),
@@ -152,6 +160,7 @@ export function subirAtributo(db, userId, atributo) {
     const ficha = getFicha(db, userId);
     if (!ficha) throw new ErroDeSite('Você ainda não tem ficha. Crie uma com /ficha no Discord.');
     if (!Object.hasOwn(ATRIBUTOS, atributo) || !ATRIBUTO_INFO[atributo]) throw new ErroDeSite('Atributo inexistente.');
+    if (ATRIBUTO_TETO_NORMAL != null && (ficha.atributos?.[atributo] ?? 0) >= ATRIBUTO_TETO_NORMAL) throw new ErroDeSite('Esse atributo já chegou ao limite que os pontos alcançam.');
     const r = db.prepare('UPDATE characters SET pontos = pontos - 1 WHERE discord_id = ? AND pontos >= 1').run(userId);
     if (Number(r.changes) !== 1) throw new ErroDeSite('Você não tem ponto livre para gastar.');
     const atributos = { ...ficha.atributos, [atributo]: (ficha.atributos[atributo] ?? 0) + 1 };

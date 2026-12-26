@@ -302,11 +302,9 @@
   }
 
   let abaPerfil = 'carta';
-  let scanFeito = false; // o scouter conta os números só na primeira vez que a aba Atributos abre
+let scanFeito = false; // o scouter conta os números só na primeira vez que a aba Atributos abre
   const attrAnteriores = new Map(); // valor de cada atributo na última vez que a aba foi vista: se subiu, a célula nova acende
   let cartaVirada = false; // a carta do perfil está mostrando o verso
-  const aptAbertas = new Set(); // atributos com a seta aberta (as aptidões à mostra)
-  let aptAjuda = null; // "atributo:SIGLA" da aptidão cujo "?" está aberto
   const ABAS_PERFIL = [['carta', 'Carta'], ['atributos', 'Atributos'], ['conquistas', 'Conquistas'], ['aparencia', 'Aparência']];
 
   async function escolherTema(tema) {
@@ -325,111 +323,10 @@
       el('span', { class: 'suave' }, t.resumo))))));
   }
 
-  /** Poder de luta: estimativa simples (nível, atributos e árvores valem 10 cada), mostrado no banner do perfil e no pé da carta. */
-  function poderDe(c) {
-    const partes = [['Nível', c.nivel * 10], ['Atributos', c.atributos.reduce((s, a) => s + a.valor, 0) * 10], ['Árvores', c.gasto * 10]];
-    return { total: partes.reduce((s, [, v]) => s + v, 0), partes };
-  }
-  /** A conta do poder de luta, para a dica ao passar o mouse: "Estimativa: Nível 70 + Atributos 20 + Árvores 30 = 120". */
-  const dicaDoPoder = (poder) => `Estimativa: ${poder.partes.map(([nome, v]) => `${nome} ${v}`).join(' + ')} = ${poder.total} (nível, atributos e pontos gastos nas árvores valem 10 cada)`;
-
-  /** Radar de poder: a caixa e a tela do Radar do Dragão com o pentágono dos 5 atributos dentro.
-   *  Escala: o raio vai de RAIO_ZERO (valor 0) a 1 (o maior entre 5 e o maior atributo), assim os pontos baixos não se amontoam no centro. */
-  function radarDe(atributos) {
-    const N = atributos.length, CX = 150, CY = 190, TELA = 104, R = 83, RAIO_ZERO = 0.3, escala = Math.max(5, ...atributos.map((a) => a.valor));
-    const fracao = (v) => RAIO_ZERO + (1 - RAIO_ZERO) * (v / escala);
-    const ponto = (i, f, raio = R) => { const ang = -Math.PI / 2 + (i * 2 * Math.PI) / N; return [CX + Math.cos(ang) * raio * f, CY + Math.sin(ang) * raio * f]; };
-    const poligono = (f) => atributos.map((_, i) => ponto(i, typeof f === 'function' ? f(i) : f).map((n) => n.toFixed(1)).join(',')).join(' ');
-    const s = svg('svg', { class: 'radar', viewBox: '-70 -34 440 384', role: 'img', 'aria-label': `Radar de atributos: ${atributos.map((a) => `${a.nome} ${a.valor}`).join(', ')}` });
-    const defs = svg('defs');
-    const prata = svg('linearGradient', { id: 'radar-prata', x1: 0, y1: 0, x2: 1, y2: 1 });
-    for (const [o, c] of [[0, '#f4f6f8'], [0.55, '#b9c0c7'], [1, '#8b939b']]) prata.append(svg('stop', { offset: o, 'stop-color': c }));
-    const tela = svg('radialGradient', { id: 'radar-tela', cx: '50%', cy: '45%', r: '60%' });
-    for (const [o, c] of [[0, '#2fd45f'], [1, '#0f8d34']]) tela.append(svg('stop', { offset: o, 'stop-color': c }));
-    const recorte = svg('clipPath', { id: 'radar-recorte' }); recorte.append(svg('circle', { cx: CX, cy: CY, r: TELA }));
-    defs.append(prata, tela, recorte); s.append(defs);
-    // moldura: botão, pescoço e a caixa prateada
-    s.append(svg('rect', { class: 'radar-aco', x: 137, y: 40, width: 26, height: 30 }));
-    s.append(svg('rect', { class: 'radar-aco', x: 122, y: 8, width: 56, height: 38, rx: 18 }));
-    s.append(svg('circle', { class: 'radar-aco', cx: CX, cy: CY, r: 132 }));
-    s.append(svg('circle', { class: 'radar-aro', cx: CX, cy: CY, r: 112 }));
-    s.append(svg('path', { class: 'radar-brilho', d: 'M58 150 A100 100 0 0 1 120 82' }));
-    // tela verde com a grade preta
-    s.append(svg('circle', { class: 'radar-tela', cx: CX, cy: CY, r: TELA }));
-    const grade = svg('g', { 'clip-path': 'url(#radar-recorte)' });
-    for (let d = -100; d <= 100; d += 22) { grade.append(svg('line', { class: 'radar-grade', x1: CX + d, y1: CY - TELA - 2, x2: CX + d, y2: CY + TELA + 2 })); grade.append(svg('line', { class: 'radar-grade', x1: CX - TELA - 2, y1: CY + d, x2: CX + TELA + 2, y2: CY + d })); }
-    s.append(grade, svg('circle', { class: 'radar-borda', cx: CX, cy: CY, r: TELA }));
-    // pentágono: o primeiro anel é o "zero", os outros dividem o resto em quatro
-    for (const k of [0, 0.25, 0.5, 0.75, 1]) s.append(svg('polygon', { class: `radar-anel${k === 0 ? ' zero' : ''}`, points: poligono(RAIO_ZERO + (1 - RAIO_ZERO) * k) }));
-    atributos.forEach((_, i) => { const [x, y] = ponto(i, 1); s.append(svg('line', { class: 'radar-eixo', x1: CX, y1: CY, x2: x.toFixed(1), y2: y.toFixed(1) })); });
-    s.append(svg('polygon', { class: 'radar-area', points: poligono((i) => fracao(atributos[i].valor)) }));
-    atributos.forEach((a, i) => {
-      const [px, py] = ponto(i, fracao(a.valor));
-      s.append(svg('circle', { class: 'radar-esfera', cx: px.toFixed(1), cy: py.toFixed(1), r: 5.5 }));
-      // nome e valor ficam fora da moldura, em volta; o de cima vai acima do botão
-      const [x, y] = i === 0 ? [CX, -2] : ponto(i, 1, 146);
-      const ancora = i === 0 || Math.abs(x - CX) < 6 ? 'middle' : x > CX ? 'start' : 'end';
-      const nome = svg('text', { class: 'radar-nome', x: x.toFixed(1), y: (i === 0 ? y - 22 : y - 3).toFixed(1), 'text-anchor': ancora }); nome.textContent = a.nome;
-      const val = svg('text', { class: 'radar-valor', x: x.toFixed(1), y: (i === 0 ? y - 2 : y + 17).toFixed(1), 'text-anchor': ancora }); val.textContent = String(a.valor);
-      s.append(nome, val);
-    });
-    return s;
-  }
-  // [nome, rgb vivo (brilho), piso da soma, cor escura (borda da chama), cor viva (meio), quase branco (miolo)]
-  const AURAS = [['branca', '235 245 255', 0, '#5d6f93', '#dfeaff', '#ffffff'], ['azul', '77 179 255', 12, '#0f2f7a', '#4db3ff', '#eaf8ff'], ['dourada', '255 200 60', 32, '#8a4a00', '#ffc83c', '#fffbe0'], ['rubra', '255 90 70', 50, '#6b0f12', '#ff5a46', '#ffe9e3']];
-  /** A aura de ki (SVG animado) pela soma dos atributos: cor e tamanho crescem com ela. Usada atrás da carta do perfil e na aba Atributos. */
-  function auraDe(soma) {
-    const nivelAura = AURAS.reduce((n, a, i) => (soma >= a[2] ? i : n), 0);
-    const [nomeAura, rgb, piso, corEscura, corViva, corMiolo] = AURAS[nivelAura], proxima = AURAS[nivelAura + 1] ?? null;
-    const k = 0.6 + Math.min(soma, 60) / 60 * 0.6; // intensidade: sobe com a soma dos atributos
-  // Aura de ki em SVG, desenhada por código: 12 chamas em forma de gota/língua (cada uma com tamanho, inclinação e curva próprios), cada uma em 3 camadas chapadas
-    // (escura por fora, viva no meio, quase branca por dentro) e 4 quadros que se alternam a ~12 fps; mais raios, linhas de vento e partículas subindo.
-    // As coordenadas seguem a carta num quadro fixo de 400 x 695 (o SVG estica junto com a coluna).
-    let semente = 11; const alea = () => { semente = (semente * 9301 + 49297) % 233280; return semente / 233280; };
-    const gota = (w, h, lean) => { const bw = w / 2; return `M${-bw} 0C${-bw} ${-h * 0.34} ${-bw * 0.3 + lean * 0.3} ${-h * 0.64} ${lean} ${-h}C${bw * 0.3 + lean * 0.6} ${-h * 0.58} ${bw} ${-h * 0.32} ${bw} 0Q0 ${w * 0.26} ${-bw} 0Z`; };
-    const FORMAS = [[1, 1, 0], [1.16, 0.93, 9], [0.9, 1.07, -8], [1.07, 0.97, 5]]; // [altura, largura, desvio da ponta] de cada quadro
-    // x, y da base, giro, largura, altura, curvatura: grandes em cima e nos ombros, médias nos lados, uma pequena embaixo
-    const CHAMAS = [[84, 142, -9, 46, 112, -10], [150, 140, -3, 56, 150, 12], [214, 138, 2, 64, 184, -6], [281, 141, 5, 54, 136, 14], [340, 143, 11, 44, 100, -12],
-      [34, 150, -42, 48, 124, 30], [366, 150, 44, 50, 118, -28], [24, 270, -66, 40, 84, 24], [24, 430, -76, 34, 62, 18], [376, 290, 68, 38, 88, -22], [376, 450, 79, 32, 58, -16], [58, 628, -84, 26, 34, 12]];
-    const chamas = svg('g', { class: 'fx-chamas' });
-    CHAMAS.forEach(([x, y, rot, w, h, lean], i) => {
-      const g = svg('g', { class: 'fx-chama', transform: `translate(${x} ${y}) rotate(${rot})` });
-      g.style.setProperty('--atr', `${-(((i * 0.137) + alea() * 0.1) % 0.333).toFixed(3)}s`);
-      for (let q = 0; q < 4; q++) {
-        const [fh, fw, fl] = FORMAS[(q + i) % 4], H = h * k * fh, W = w * (0.8 + k * 0.3) * fw, L = lean + fl * Math.sign(lean || 1);
-        const quadro = svg('g', { class: `fx-q q${q}` });
-        quadro.append(svg('path', { d: gota(W, H, L), fill: corEscura }), svg('path', { d: gota(W * 0.66, H * 0.74, L * 0.78), fill: corViva }), svg('path', { d: gota(W * 0.34, H * 0.46, L * 0.46), fill: corMiolo }));
-        g.append(quadro);
-      }
-      chamas.append(g);
-    });
-    const efeitos = svg('svg', { class: 'fx-aura', viewBox: '0 0 400 695', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
-    efeitos.append(chamas);
-    // linhas de vento: traços finos e brancos que sobem rápido em volta da carta
-    const vento = svg('g', { class: 'fx-vento' });
-    for (let i = 0; i < 10; i++) {
-      const x = i % 2 ? 8 + alea() * 26 : 366 + alea() * 26, y = 330 + alea() * 330, len = 46 + alea() * 60;
-      const l = svg('path', { d: `M${x.toFixed(1)} ${y.toFixed(1)}v${-len.toFixed(0)}` });
-      l.style.setProperty('--dur', `${(0.85 + alea() * 0.7).toFixed(2)}s`); l.style.setProperty('--atr', `${(-alea()).toFixed(2)}s`); vento.append(l);
-    }
-    // partículas: pontinhos de luz e pedrinhas subindo do chão
-    const particulas = svg('g', { class: 'fx-part' });
-    for (let i = 0; i < 14; i++) {
-      const x = 16 + alea() * 368, y = 640 + alea() * 40, pedra = i % 3 === 0;
-      const s = pedra ? svg('path', { d: `M${x.toFixed(1)} ${y.toFixed(1)}l${(2 + alea() * 2).toFixed(1)} -2.5l2.6 1.6l-1.4 3z`, fill: corEscura, stroke: corViva, 'stroke-width': 0.8 }) : svg('circle', { cx: x.toFixed(1), cy: y.toFixed(1), r: (1.2 + alea() * 1.6).toFixed(1), fill: corMiolo });
-      s.style.setProperty('--sobe', `${Math.round(240 + alea() * 260)}px`); s.style.setProperty('--dur', `${(2.4 + alea() * 2.8).toFixed(1)}s`); s.style.setProperty('--atr', `${(-alea() * 5).toFixed(2)}s`); particulas.append(s);
-    }
-    // raios: 2 arcos finos, brancos com contorno azul, que estalam por poucos quadros
-    const raios = svg('g', { class: 'fx-raios' });
-    for (let i = 0; i < 2; i++) {
-      let x = i ? 384 : 16, y = 230 + alea() * 200; const pts = [`${x},${y.toFixed(0)}`];
-      for (let s = 0; s < 7; s++) { x += (i ? 1 : -1) * (5 + alea() * 9); y += (alea() - 0.5) * 34; pts.push(`${x.toFixed(0)},${y.toFixed(0)}`); }
-      const arco = svg('g', { class: 'fx-raio' }); arco.append(svg('polyline', { points: pts.join(' '), class: 'raio-fora' }), svg('polyline', { points: pts.join(' '), class: 'raio-dentro' }));
-      arco.style.setProperty('--dur', `${(3.2 + i * 1.7).toFixed(1)}s`); arco.style.setProperty('--atr', `${(-i * 1.6).toFixed(1)}s`); raios.append(arco);
-    }
-    efeitos.append(vento, particulas, raios);
-    return { nomeAura, rgb, piso, proxima, efeitos };
-  }
+  /** Poder de luta: o servidor calcula (ninguém altera pelo navegador); aqui só se mostra no banner do perfil e no pé da carta. */
+  const poderDe = (c) => c.poder;
+  /** A conta do poder de luta, para a dica ao passar o mouse: "Base 100 + Força 36 = 136". */
+  const dicaDoPoder = (poder) => `${poder.partes.map(([nome, v]) => `${nome} ${v}`).join(' + ')}${poder.multiplicador !== 1 ? ` × ${poder.multiplicador}` : ''} = ${poder.total} (calculado pelo servidor)`;
 
   // ---- Componentes do estilo único (Inventário + aba Atributos): painel de vidro de cantos cortados, cabeçalho laranja inclinado, abas inclinadas, botão inclinado e barras em células ----
   /** Painel de vidro escuro (cores do tema), cantos cortados na diagonal; com `titulo`, ganha o cabeçalho laranja inclinado (e `lado`, um chip à direita). */
@@ -450,39 +347,77 @@
   /** Ícone "?" redondo com a explicação numa dica (passa o mouse ou foca com o teclado). */
   const vdAjuda = (texto) => el('button', { type: 'button', class: 'vd-ajuda', 'aria-label': texto, 'data-dica': texto }, '?');
 
+  // ---- Componentes da janela de status (Atributos e Carta; as outras abas do perfil também vão usar). Classes js-*, estilos e cores do tema em theme.css ----
+  /** A escada de ranks do servidor (estado.escada) com a cor de cada rank: [{ r, ti, j, len, c, sp }], do F ao ∞. */
+  function escadaLad() {
+    return (estado.escada ?? []).flatMap((t, ti) => t.ranks.map((r, j) => {
+      const v = VISUAL_PATAMAR[Math.min(ti, VISUAL_PATAMAR.length - 1)];
+      return { r, ti, j, len: t.ranks.length, c: Array.isArray(v.c) ? (v.c[j] ?? v.c.at(-1)) : v.c, sp: v.sp };
+    }));
+  }
+  const noRankDe = (lad, valor) => lad[Math.min(Math.max(0, valor), lad.length - 1)];
+  /** Janela: moldura neon chanfrada, borda com brilho correndo, fundo translúcido com textura, linha de scan e cantoneiras.
+   *  `titulo` é a etiqueta inclinada em cima; `etiquetas` ficam ao lado dela; `fundo` é uma imagem de fundo opcional. Devolve { raiz, janela, dentro }. */
+  function jsJanela(titulo, filhos, { classe = '', etiquetas = [], fundo = null, entra = false } = {}) {
+    const dentro = el('div', { class: 'js-in' }, fundo, el('div', { class: 'js-scan' }), el('i', { class: 'js-cn js-a' }), el('i', { class: 'js-cn js-b' }), filhos);
+    const janela = el('div', { class: `js-win${entra ? ' js-entra' : ''}` }, dentro);
+    const raiz = el('section', { class: 'js-esq' }, el('div', { class: `js-frame ${classe}`.trim() }, el('div', { class: 'js-tabs' }, el('div', { class: 'js-tab' }, titulo), etiquetas), janela));
+    return { raiz, janela, dentro };
+  }
+  /** Etiqueta pequena ao lado do título da janela (ex.: "4 pontos livres"). `destaque` usa o laranja do site. */
+  const jsEtiqueta = (texto, { destaque = false, classe = '' } = {}) => el('div', { class: `js-etq${destaque ? ' js-tem' : ''} ${classe}`.trim() }, texto);
+  /** Rank: a letra iluminada (M PLUS Rounded, contorno preto grosso, brilho na cor do rank). `tam`: 'p' pequeno, '' padrão. */
+  const jsRank = (L, tam = '') => {
+    const n = el('div', { class: `js-rk${L.r.length > 3 ? ' js-xl' : L.r.length > 2 ? ' js-lg' : ''}${tam ? ` js-${tam}` : ''}`, title: `Rank ${L.r}` }, L.r);
+    n.style.setProperty('--js-rc', L.c); return n;
+  };
+  /** Barra segmentada de 8 células com volume e o brilho de energia correndo. `cheia` vai de 0 a 1; `cor` pinta as células. */
+  const jsBarra = ({ cheia = 1, cor = null, fina = false } = {}) => {
+    const acesas = cheia > 0 ? Math.max(1, Math.round(cheia * 8)) : 0;
+    const b = el('div', { class: `js-bar${fina ? ' js-fina' : ''}`, 'aria-hidden': 'true' },
+      Array.from({ length: 8 }, (_, k) => { const x = el('i', { class: k < acesas ? 'js-on' : '' }); x.style.setProperty('--js-k', String(k)); return x; }), el('span', { class: 'js-kj' }));
+    b.style.setProperty('--js-f', String(acesas / 8)); if (cor) b.style.setProperty('--js-rc', cor);
+    return b;
+  };
+  /** Caixa de dados: rótulo pequeno em cima e o valor em Orbitron. */
+  const jsDado = (rotulo, valor = '', classe = '') => el('div', { class: `js-dado ${classe}`.trim() }, el('small', {}, rotulo), el('b', {}, valor));
+  /** Botão da janela: borda neon e cantos chanfrados. */
+  const jsBotao = (texto, aoClicar, { classe = '', rotulo = null } = {}) => el('button', { type: 'button', class: `js-btn ${classe}`.trim(), 'aria-label': rotulo, onclick: aoClicar }, el('span', {}, texto));
+  /** "?" no estilo dos botões da janela, com a explicação numa dica (passa o mouse ou foca com o teclado). */
+  const jsAjuda = (texto) => el('span', { class: 'js-ajuda' }, jsBotao('?', null, { classe: 'js-q', rotulo: texto }), el('span', { class: 'js-dica', role: 'tooltip' }, texto));
+
   const ICONE_ATRIBUTO = { forca: 'PUNHO', velocidade: 'RAIO', vitalidade: 'CORACAO', reserva_ki: 'CHAMA', tecnica: 'OLHO' };
 
-  /** Carta colecionável: a foto da ficha ocupa a carta toda, com moldura grossa na cor da raridade, aura de ki atrás, brilho holográfico e inclinação 3D que acompanham o ponteiro. */
+  /** Carta colecionável dentro de uma janela "CARTA": moldura neon chanfrada na cor da raridade (brilho pulsando), ranks em letra iluminada,
+   *  barras segmentadas e inclinação 3D que acompanha o ponteiro. */
   function visaoCarta(c, poder) {
     const rar = (c.varianteRaridade ?? 'Comum').normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase();
     const classe = ['comum', 'rara', 'epica', 'lendaria'].includes(rar) ? rar : 'comum';
     const forca = { comum: 6, rara: 9, epica: 12, lendaria: 16 }[classe]; // a inclinação cresce com a raridade
-    const soma = c.atributos.reduce((s, a) => s + a.valor, 0);
-    const { nomeAura, rgb, efeitos } = auraDe(soma);
+    const lad = escadaLad();
     const foto = el('img', { class: 'cx-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
     foto.addEventListener('error', () => { if (!foto.src.endsWith(ESFERA)) foto.src = ESFERA; }, { once: true });
     const cantos = () => ['c1', 'c2', 'c3', 'c4'].map((k) => el('i', { class: `cx-canto ${k}`, 'aria-hidden': 'true' }));
     const raridadeTxt = c.varianteRaridade ?? 'Comum';
-    const barra = (rotulo, valor, cor) => el('li', { class: 'cx-barra' }, el('small', {}, rotulo), vdCelulas(valor, valor, { n: 14, cor, rotulo: `${rotulo} máxima ${valor}` }), el('strong', {}, String(valor)));
+    const barra = (rotulo, valor, cor) => el('li', { class: 'cx-barra', title: `${rotulo} máxima ${valor}` }, el('small', {}, rotulo), jsBarra({ cor, fina: true }), el('strong', {}, String(valor)));
+    const dadoPoder = jsDado('Poder', poder.total.toLocaleString('pt-BR'), 'cx-poder'); dadoPoder.title = dicaDoPoder(poder); dadoPoder.tabIndex = 0;
     const frente = el('article', { class: `cx cx-frente r-${classe}`, 'aria-label': `Carta de ${c.nome}` },
       el('div', { class: 'cx-miolo' }, foto, el('div', { class: 'cx-holo', 'aria-hidden': 'true' }), ...cantos(),
         el('header', { class: 'cx-topo' },
-          el('div', {}, el('h2', {}, c.nome), el('span', { class: 'cx-rar' }, raridadeTxt)),
-          el('span', { class: 'cx-nivel' }, el('small', {}, 'NV'), el('strong', {}, String(c.nivel)))),
+          el('div', {}, el('h2', { class: c.nome.length > 12 ? 'js-longo' : '' }, c.nome), el('span', { class: 'cx-rar' }, raridadeTxt)),
+          jsDado('NV', String(c.nivel), 'cx-nivel')),
         el('div', { class: 'cx-faixa' },
           el('p', { class: 'cx-quem' }, el('strong', {}, [c.raca, c.variante].filter(Boolean).join(' · ')), el('small', {}, `${c.grau} · ${c.idade} anos`)),
-          el('ul', { class: 'cx-attrs' }, c.atributos.map((a) => el('li', { class: `a-${a.id}`, title: `${a.nome}: ${a.valor}` }, ICONE_ATRIBUTO[a.id] ? icone(ICONE_ATRIBUTO[a.id]) : null, el('small', {}, a.sigla), el('strong', {}, String(a.valor))))),
+          el('ul', { class: 'cx-attrs' }, c.atributos.map((a) => { const L = noRankDe(lad, a.valor); return el('li', { title: `${a.nome}: rank ${L.r}, ${a.valor} ponto(s)` }, el('small', {}, a.sigla), jsRank(L), el('strong', {}, String(a.valor))); })),
           el('ul', { class: 'cx-barras' }, barra('Vida', c.vidaMax, '#4fd66f'), barra('Ki', c.kiMax, '#4db3ff'), barra('Fôlego', c.folegoMax, '#ffd23f')),
-          el('p', { class: 'cx-pe' },
-            el('span', { class: 'cx-traco' }, icone('ESTRELA'), c.talento ? c.talento.nome : 'Sem traço'),
-            el('span', { class: 'cx-poder', title: dicaDoPoder(poder), tabindex: 0 }, icone('RAIO'), poder.total.toLocaleString('pt-BR'))))));
+          el('p', { class: 'cx-pe' }, el('span', { class: 'cx-traco' }, icone('ESTRELA'), c.talento ? c.talento.nome : 'Sem traço'), dadoPoder))));
     const verso = el('article', { class: `cx cx-verso r-${classe}`, 'aria-label': `Verso da carta de ${c.nome}` },
       el('div', { class: 'cx-miolo' }, ...cantos(),
-        el('header', { class: 'cx-topo' }, el('div', {}, el('h2', {}, c.nome), el('span', { class: 'cx-rar' }, raridadeTxt))),
+        el('header', { class: 'cx-topo' }, el('div', {}, el('h2', { class: c.nome.length > 12 ? 'js-longo' : '' }, c.nome), el('span', { class: 'cx-rar' }, raridadeTxt))),
         el('div', { class: 'cx-historia' }, el('h3', {}, 'História'), el('p', {}, c.historia || 'Sem história escrita.')),
         el('footer', { class: 'cx-selo' }, el('img', { src: ESFERA, alt: '', width: 36, height: 36 }), el('span', {}, `${c.raca} · ${c.grau}`))));
     const par = el('div', { class: `cx-par${cartaVirada ? ' virada' : ''}` }, frente, verso);
-    const botao = vdBotao(cartaVirada ? 'Ver a frente' : 'Ver o verso', () => virar());
+    const botao = jsBotao(cartaVirada ? 'Ver a frente' : 'Ver o verso', () => virar());
     const virar = () => { cartaVirada = !cartaVirada; par.classList.toggle('virada', cartaVirada); botao.firstChild.textContent = cartaVirada ? 'Ver a frente' : 'Ver o verso'; };
     par.addEventListener('dblclick', virar);
     par.addEventListener('pointermove', (e) => {
@@ -491,11 +426,11 @@
       par.style.setProperty('--mx', `${(x * 100).toFixed(0)}%`); par.style.setProperty('--my', `${(y * 100).toFixed(0)}%`);
     });
     par.addEventListener('pointerleave', () => { for (const v of ['--rx', '--ry']) par.style.setProperty(v, '0deg'); });
-    const palco = el('div', { class: `heroi-palco carta-cena aura-${nomeAura}` }, el('div', { class: 'aura' }), efeitos, el('div', { class: 'cx-cena' }, par));
-    palco.style.setProperty('--aura-rgb', rgb);
-    return vdPainel('Carta', [palco,
-      el('div', { class: 'cx-controles' }, botao, vdAjuda('A moldura segue a raridade da sua variante: Comum, Rara, Épica ou Lendária. Passe o mouse (ou o dedo) para inclinar e o brilho acompanha; dê dois cliques ou use o botão para virar.'))],
-    { classe: 'vd-carta', lado: el('span', { class: `vd-chip r-${classe}` }, raridadeTxt) });
+    const cena = el('div', { class: `cx-cena r-${classe}` }, el('div', { class: 'cx-brilho', 'aria-hidden': 'true' }, el('i')), par);
+    const { raiz } = jsJanela('CARTA', [cena, el('div', { class: 'cx-controles' }, botao,
+      jsAjuda('A moldura segue a raridade da sua variante: Comum, Rara, Épica ou Lendária. Passe o mouse (ou o dedo) para inclinar e o brilho acompanha; dê dois cliques ou use o botão para virar.'))],
+    { classe: 'js-carta', etiquetas: jsEtiqueta(raridadeTxt, { classe: `js-rar r-${classe}` }) });
+    return raiz;
   }
   const tempoRel = (ms) => { const m = Math.max(0, Math.round((Date.now() - ms) / 60000)); return m < 1 ? 'agora' : m < 60 ? `há ${m} min` : m < 1440 ? `há ${Math.round(m / 60)} h` : `há ${Math.round(m / 1440)} d`; };
   const meta = (titulo, texto, pct) => { const cheia = el('span', { class: 'meta-cheia' }); cheia.style.width = `${Math.max(0, Math.min(100, pct))}%`; return el('li', { class: 'meta' }, el('div', { class: 'meta-topo' }, el('strong', {}, titulo), el('span', { class: 'suave' }, texto)), el('span', { class: 'meta-barra' }, cheia)); };
@@ -747,6 +682,214 @@
           el('span', { class: 'luta-xp' }, l.xp ? `+${l.xp} XP` : '—'))))
         : el('p', { class: 'suave' }, 'Nenhuma luta registrada ainda. As próximas aparecem aqui.'));
   }
+  // ---- Aba Atributos: a "janela de status". Ranks em escada (F a ∞, 1 ponto = 1 rank), barras de 8 células e a pirâmide de ranks. ----
+  // Os NOMES dos ranks vêm do servidor (estado.escada); aqui só há a aparência de cada patamar. Classes js-*, estilos em theme.css (.jst).
+  const BRANCO = '#f2f2f7', VERMELHO = '#ff2b2b';
+  const VISUAL_PATAMAR = [ // cor de cada rank (ou uma só), cor da faixa na pirâmide e, nos últimos, a barra especial com o ideograma
+    { c: [BRANCO, BRANCO, BRANCO, '#3fd46a', '#3fd46a', '#3b8cff', '#3b8cff', '#ff7a1a', '#ff7a1a'], tc: '#8b7fb0' },
+    { c: VERMELHO, tc: '#ff2b2b' },
+    { c: VERMELHO, tc: '#d4142a' },
+    { c: ['#c04dff', '#ff8a1a', '#3aa0ff', '#ffd21a', '#b04dff', '#2bff5a', '#2bff5a', '#2bff5a'], tc: '#a45cff' },
+    { c: ['#3aa0ff', '#3aa0ff', '#8fd0ff'], tc: '#3aa0ff', sp: { t: '覚醒', c: '#ffd400' } },
+    { c: '#ffc21a', tc: '#ffc21a', sp: { t: '超越', c: '#5fd4ff' } },
+    { c: VERMELHO, tc: '#ff2b2b', sp: { t: '測定不可', c: '#e0141c' } },
+  ];
+  const ALTURA_FAIXA = [13, 10, 11, 17, 17, 15, 17]; // % da altura da pirâmide de cada patamar, do topo para baixo (só para a largura útil de cada faixa)
+  let stPagina = 0, stSel = 0, stIr = null;
+  document.addEventListener('keydown', (e) => {
+    if (!stIr || secao !== 'perfil' || abaPerfil !== 'atributos' || /^(INPUT|TEXTAREA|SELECT)$/.test(document.activeElement?.tagName ?? '')) return;
+    if (e.key === 'ArrowLeft') stIr(-1); else if (e.key === 'ArrowRight') stIr(1);
+  });
+  const refazer = (no, classe) => { no.classList.remove(classe); void no.offsetWidth; no.classList.add(classe); }; // reinicia uma animação de classe
+
+  function visaoStatus(c, { entrada, subiram }) {
+    const escada = estado.escada ?? [];
+    const LAD = escadaLad();
+    const MAX = LAD.length - 1;
+    const A = c.atributos, poder = poderDe(c);
+    const noRank = (v) => LAD[Math.min(Math.max(0, v), MAX)];
+    const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
+    let hover = null;
+    stSel = Math.min(stSel, A.length - 1);
+
+    const subir = async (i, botao) => {
+      if (c.pontos < 1) return;
+      stSel = i; botao.disabled = true;
+      const r = await api('/api/attr', { atributo: A[i].id });
+      if (r.ok) { estado = r.state; render(true); } else { toast(r.erro ?? 'Não foi possível subir o atributo.', 'erro'); botao.disabled = false; await puxar(true); }
+    };
+
+    // ---- linhas dos 5 atributos ----
+    const linhas = A.map((a, i) => {
+      const barra = jsBarra({ cheia: 0 }), celulas = [...barra.querySelectorAll('i')];
+      const rk = el('div', { class: 'js-rk' });
+      const mais = el('button', {
+        type: 'button', class: 'js-plus', 'aria-label': `Pôr 1 ponto em ${a.nome}`, title: `Pôr 1 ponto em ${a.nome}`,
+        onclick: (e) => { e.stopPropagation(); subir(i, e.currentTarget); },
+        onpointerenter: () => { hover = i; atualizar(); }, onpointerleave: () => { hover = null; atualizar(); },
+        onfocus: () => { hover = i; atualizar(); }, onblur: () => { hover = null; atualizar(); },
+      }, '+');
+      const row = el('div', {
+        class: 'js-row', tabindex: 0, role: 'button', 'aria-label': `${a.nome}, rank ${a.rank}. Ver detalhes`,
+        onclick: () => { stSel = i; atualizar(); },
+        onkeydown: (e) => { if ((e.key === 'Enter' || e.key === ' ') && e.target === e.currentTarget) { e.preventDefault(); stSel = i; atualizar(); } },
+      }, el('div', { class: 'js-lab' }, a.nome), rk, barra, mais);
+      return { a, row, rk, barra, celulas };
+    });
+
+    // ---- painel de detalhes ----
+    const dNome = el('h3'), dRank = el('div', { class: 'js-rk' }), dDesc = el('p'), dFx = el('div', { class: 'js-fx' });
+    const kv = (rotulo) => { const d = jsDado(rotulo); return [d, d.querySelector('b')]; };
+    const [kvValor, dValor] = kv('Valor atual'), [kvRank, dRk] = kv('Rank'), [kvProx, dProx] = kv('Próximo rank'), [kvPat, dPat] = kv('Próximo patamar'), [kvArv, dArv] = kv('Pontos das árvores');
+    const info = el('div', { class: 'js-info' }, el('div', { class: 'js-ih' }, dNome, dRank), dDesc, el('div', { class: 'js-kv' }, kvValor, kvRank, kvProx, kvPat, kvArv), dFx);
+
+    // ---- página 2: os outros status, com a origem de cada um ----
+    const ehZerado = (l) => parseFloat(((/-?\d+(?:[.,]\d+)?/.exec(l.valor) ?? ['x'])[0]).replace(',', '.')) === 0 && !l.fontes.length;
+    const outros = c.outros.flatMap((g) => g.linhas);
+    const pag2 = el('div', { class: 'js-page', hidden: true },
+      el('p', { class: 'js-sub' }, 'Outros status · não vêm dos atributos'),
+      outros.map((l) => {
+        const origem = [l.fontes.join(' · '), l.teto].filter(Boolean).join(' · ');
+        return el('div', { class: `js-st${ehZerado(l) ? ' js-z' : ''}` }, el('div', { class: 'js-lab' }, l.nome, origem ? el('small', {}, origem) : null), el('b', {}, l.valor));
+      }));
+    const pag1 = el('div', { class: 'js-page' }, el('div', {}, linhas.map((l) => l.row)), info);
+    const paginas = [pag1, pag2];
+    const pontos = [el('i'), el('i')];
+    const irPagina = (p) => {
+      const nova = (p + 2) % 2, dx = p < stPagina ? -24 : 24;
+      stPagina = nova;
+      paginas.forEach((pg, k) => { pg.hidden = k !== nova; });
+      pontos.forEach((d, k) => d.classList.toggle('js-on', k === nova));
+      const pg = paginas[nova]; pg.style.setProperty('--js-dx', `${dx}px`); refazer(pg, 'js-show');
+    };
+    const rodape = el('div', { class: 'js-foot' },
+      el('button', { type: 'button', 'aria-label': 'Página anterior', onclick: () => irPagina(stPagina - 1) }, '‹'),
+      el('div', { class: 'js-dots' }, pontos),
+      el('button', { type: 'button', 'aria-label': 'Próxima página', onclick: () => irPagina(stPagina + 1) }, '›'));
+    paginas.forEach((pg, k) => { pg.hidden = k !== stPagina; });
+    pontos.forEach((d, k) => d.classList.toggle('js-on', k === stPagina));
+
+    // ---- topo da janela: avatar, nome, raça e poder ----
+    const foto = (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA;
+    const imagem = (cls) => { const im = el('img', { class: cls, src: foto, alt: cls ? '' : `Avatar de ${c.nome}`, referrerpolicy: 'no-referrer' }); im.addEventListener('error', () => { if (!im.src.endsWith(ESFERA)) im.src = ESFERA; }, { once: true }); return im; };
+    const arte = imagem('js-art'); arte.setAttribute('aria-hidden', 'true');
+    const topo = el('div', { class: 'js-top' },
+      el('div', { class: 'js-av' }, el('div', {}, imagem(''))),
+      el('div', { class: `js-nm${c.nome.length > 14 ? ' js-longo' : ''}` }, el('span', {}, c.nome)),
+      el('div', { class: 'js-id' }, `Raça: ${c.raca}`, el('br'), 'Poder: ', el('b', { title: dicaDoPoder(poder), tabindex: 0 }, poder.total.toLocaleString('pt-BR'))));
+
+    const circ = svg('svg', { class: 'js-circ', viewBox: '0 0 600 560', preserveAspectRatio: 'none', 'aria-hidden': 'true' });
+    circ.append(svg('path', { d: 'M0 120h40l20 20h60M0 150h24l14 14h30M600 300h-50l-18 18h-70M600 330h-30l-12 12h-44M120 560v-30l20-20h80' }));
+    for (const [cx, cy, r] of [[120, 140, 3], [68, 164, 2.5], [462, 318, 3], [514, 342, 2.5], [220, 510, 3]]) circ.append(svg('circle', { cx, cy, r }));
+    const motes = Array.from({ length: 10 }, (_, n) => { const m = el('i', { class: 'js-mote' }); m.style.left = `${(n * 9.7 + 4) % 96}%`; m.style.animationDuration = `${7 + (n % 4) * 2}s`; m.style.animationDelay = `-${n * 1.3}s`; return m; });
+    const aviso = el('div', { class: 'js-toast', hidden: true, role: 'status' });
+    const livres = jsEtiqueta(c.pontos > 0 ? `${c.pontos} ${c.pontos === 1 ? 'ponto livre' : 'pontos livres'}` : 'Sem pontos livres', { destaque: c.pontos > 0 });
+    const { raiz: esq, dentro } = jsJanela('STATUS', [circ, ...motes, topo, el('div', { class: 'js-pages' }, pag1, pag2), rodape, aviso], { etiquetas: livres, fundo: arte, entra: entrada && !reduzido });
+    dentro.classList.toggle('js-free', c.pontos > 0);
+
+    // ---- pirâmide de ranks: o patamar mais forte fica em cima ----
+    let acc = 0;
+    const faixas = [...escada.keys()].reverse().map((ti, k) => {
+      const meio = (acc + (ALTURA_FAIXA[k] ?? 15) / 2) / 100; acc += ALTURA_FAIXA[k] ?? 15;
+      const vis = VISUAL_PATAMAR[Math.min(ti, VISUAL_PATAMAR.length - 1)];
+      const f = el('div', { class: 'js-band', 'data-t': String(ti) }, LAD.map((L, idx) => (L.ti !== ti ? null : el('span', {
+        class: `js-chip${ti === escada.length - 1 ? ' js-top-rank' : ''}`, 'data-k': String(idx), title: `${L.r}: ${idx} ponto(s)`,
+      }, L.r))));
+      f.style.setProperty('--js-tc', vis.tc); f.style.setProperty('--js-w', meio.toFixed(3));
+      f.querySelectorAll('.js-chip').forEach((ch) => ch.style.setProperty('--js-rc', LAD[+ch.dataset.k].c));
+      return f;
+    });
+    const chips = faixas.flatMap((f) => [...f.querySelectorAll('.js-chip')]);
+    const luz = el('div', { class: 'js-beam' });
+    const borda = svg('svg', { class: 'js-edge', viewBox: '0 0 100 100', preserveAspectRatio: 'none', 'aria-hidden': 'true' }); borda.append(svg('polygon', { points: '50,0 100,100 0,100' }));
+    const pir = el('div', { class: 'js-pyr' }, el('div', { class: 'js-tri' }, faixas), luz, borda);
+    const dir = el('section', { class: 'js-pw' },
+      el('h2', {}, 'Status Rank'), el('p', {}, 'Do mais fraco (embaixo) ao mais forte (em cima). Cada ponto sobe um rank.'), pir,
+      el('div', { class: 'js-legend' }, el('span', {}, el('i'), 'Rank do atributo selecionado'), el('span', {}, el('i', { class: 'js-o' }), 'Ranks dos outros atributos')));
+    const posLuz = () => {
+      const cur = chips.find((x) => x.classList.contains('js-cur')); if (!cur || !pir.isConnected) return;
+      const P = pir.getBoundingClientRect(), r = cur.getBoundingClientRect();
+      luz.style.left = `${r.left + r.width / 2 - P.left}px`; luz.style.top = `${r.top + r.height / 2 - P.top}px`; luz.style.setProperty('--js-rc', cur.style.getPropertyValue('--js-rc'));
+    };
+    if (typeof ResizeObserver !== 'undefined') new ResizeObserver(posLuz).observe(pir);
+
+    // ---- desenha o estado (valores, barras, detalhes e pirâmide). `zerado` mostra as barras vazias para encher na entrada ----
+    function atualizar(zerado = false) {
+      linhas.forEach(({ a, row, rk, barra, celulas }, i) => {
+        const L = noRank(a.valor), previa = hover === i && c.pontos > 0 && a.valor < MAX;
+        row.style.setProperty('--js-rc', L.c); row.classList.toggle('js-sel', i === stSel);
+        rk.textContent = L.r; rk.classList.toggle('js-lg', L.r.length === 3); rk.classList.toggle('js-xl', L.r.length > 3);
+        barra.classList.toggle('js-sp', !!L.sp);
+        if (L.sp) { barra.style.setProperty('--js-sc', L.sp.c); barra.querySelector('.js-kj').textContent = L.sp.t; } else {
+          const on = zerado ? 0 : Math.max(1, Math.round(((L.j + 1) / L.len) * 8)), nx = LAD[a.valor + 1];
+          const nOn = nx && nx.ti === L.ti ? Math.round(((nx.j + 1) / nx.len) * 8) : -1;
+          barra.style.setProperty('--js-f', String(on / 8));
+          celulas.forEach((x, k) => { x.classList.toggle('js-on', k < on); x.classList.toggle('js-gh', !zerado && k >= on && previa && k < nOn); });
+        }
+      });
+      const i = hover ?? stSel, a = A[i], L = noRank(a.valor), N = a.valor < MAX ? LAD[a.valor + 1] : null;
+      const proximo = escada[L.ti + 1], falta = proximo ? LAD.findIndex((x) => x.ti === L.ti + 1) - a.valor : 0;
+      const previa = hover !== null && c.pontos > 0 && a.valor < MAX;
+      dNome.textContent = a.nome; dRank.textContent = L.r; dRank.style.setProperty('--js-rc', L.c);
+      dRank.className = `js-rk${L.r.length > 3 ? ' js-xl' : L.r.length > 2 ? ' js-lg' : ''}`;
+      dDesc.textContent = `${a.resumo}.`;
+      dValor.textContent = `${a.valor} pts`; dRk.textContent = L.r; dProx.textContent = N ? `${N.r} · falta 1` : 'máximo';
+      dPat.textContent = proximo ? `${proximo.nome} · faltam ${falta}` : 'topo'; dArv.textContent = `${a.saldoArvore} pt`;
+      dFx.replaceChildren(...a.aptidoes.flatMap((ap, k) => {
+        const p = previa ? a.previa.find((x) => x.nome === ap.nome) : null;
+        return [k ? ' · ' : null, `${ap.nome} `, el('b', {}, String(ap.valor)), p ? el('em', {}, ` → ${p.para}`) : null].filter((x) => x !== null);
+      }));
+      // pirâmide
+      const marcas = {}; A.forEach((x) => { (marcas[Math.min(x.valor, MAX)] ??= []).push(x.sigla); });
+      const alto = Math.max(...A.map((x) => Math.min(x.valor, MAX))), sel = Math.min(A[stSel].valor, MAX);
+      let alterna = false; // as etiquetas de ranks vizinhos ficam uma em cima e outra embaixo, para não se sobreporem
+      chips.forEach((ch) => {
+        const k = +ch.dataset.k;
+        ch.classList.toggle('js-lit', k <= alto); ch.classList.toggle('js-has', !!marcas[k]); ch.classList.toggle('js-cur', k === sel); ch.dataset.tag = marcas[k] ? marcas[k].join(' · ') : '';
+        if (marcas[k]) { alterna = !alterna; ch.classList.toggle('js-sobe', alterna); } else ch.classList.remove('js-sobe');
+      });
+      posLuz();
+    }
+
+    // ---- promoção: faixa de luz, partículas, selo, onda de choque na pirâmide e, se mudou de patamar, o aviso grande ----
+    let avisoTimer = null;
+    function promover(i, antes) {
+      const { a, row, rk } = linhas[i], L = noRank(a.valor), O = noRank(antes), mesma = L.r === O.r;
+      refazer(row, 'js-gain'); refazer(rk, 'js-pop');
+      const voo = el('span', { class: 'js-fly' }, mesma ? '+1 PONTO' : `PROMOÇÃO ${O.r} → ${L.r}`); row.append(voo); setTimeout(() => voo.remove(), 1400);
+      const R0 = row.getBoundingClientRect(), K = rk.getBoundingClientRect();
+      const brilho = el('div', { class: 'js-burst' }, el('b'), Array.from({ length: 12 }, (_, n) => {
+        const ang = (n / 12) * Math.PI * 2, d = 34 + Math.random() * 30, p = el('i');
+        p.style.setProperty('--js-x', `${(Math.cos(ang) * d).toFixed(0)}px`); p.style.setProperty('--js-y', `${(Math.sin(ang) * d).toFixed(0)}px`); return p;
+      }));
+      brilho.style.left = `${K.left + K.width / 2 - R0.left}px`; brilho.style.top = `${K.top + K.height / 2 - R0.top}px`; row.append(brilho); setTimeout(() => brilho.remove(), 900);
+      const chip = chips.find((x) => +x.dataset.k === Math.min(a.valor, MAX));
+      if (chip && !mesma) {
+        refazer(chip, 'js-up');
+        const P = pir.getBoundingClientRect(), C = chip.getBoundingClientRect(), onda = el('div', { class: 'js-shock' });
+        onda.style.setProperty('--js-rc', L.c); onda.style.left = `${C.left + C.width / 2 - P.left}px`; onda.style.top = `${C.top + C.height / 2 - P.top}px`; pir.append(onda); setTimeout(() => onda.remove(), 900);
+      }
+      if (L.ti !== O.ti) {
+        refazer(faixas[escada.length - 1 - L.ti], 'js-flash');
+        aviso.hidden = false; aviso.style.setProperty('--js-rc', L.c);
+        aviso.replaceChildren(el('b', {}, 'NOVO PATAMAR'), el('span', {}, `${a.nome} · ${O.r} → ${L.r} · ${escada[L.ti].nome}`)); refazer(aviso, 'js-go');
+        clearTimeout(avisoTimer); avisoTimer = setTimeout(() => { aviso.hidden = true; }, 1500);
+      }
+    }
+
+    const raiz = el('div', { class: 'jst' }, esq, dir);
+    stIr = (d) => { if (raiz.isConnected) irPagina(stPagina + d); };
+    // entrada: as barras começam vazias e enchem célula a célula; depois de um ponto gasto, a linha do atributo comemora
+    atualizar(entrada && !reduzido);
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      if (!raiz.isConnected) return;
+      if (entrada && !reduzido) atualizar();
+      else posLuz();
+      if (!reduzido) subiram.forEach(([id, antes]) => { const i = A.findIndex((x) => x.id === id); if (i >= 0) promover(i, antes); });
+    }));
+    return raiz;
+  }
+
   function visaoPerfil(c) {
     const faltam = Math.max(0, c.xpProximo - c.xp);
     const pct = c.xpProximo ? Math.min(100, Math.round((c.xp / c.xpProximo) * 100)) : 0;
@@ -779,146 +922,12 @@
               ? el('button', { class: 'aviso-acao', type: 'button', onclick: () => { abaPerfil = 'atributos'; scanFeito = false; render(true); } }, el('strong', {}, `${c.pontos} ponto(s) livre(s)`), el('span', {}, 'Ponha nos atributos: eles ficam mais fortes e rendem pontos para as árvores.'))
               : el('p', { class: 'suave' }, 'Nada pendente. Os pontos novos chegam quando você sobe de nível.')),
           visaoHistorico(c))));
-    const maior = Math.max(10, ...c.atributos.map((a) => a.valor));
-    // Cada atributo tem cor e ícone próprios (classe a-<id> define --cor-a); as células acesas brilham e a última solta faíscas.
-    const alternar = (id) => { if (aptAbertas.has(id)) { aptAbertas.delete(id); aptAjuda = null; } else aptAbertas.add(id); render(true); };
-    const fontesDe = (l) => (l.fontes.length ? l.fontes.join(' · ') : 'sem bônus agora') + (l.teto ? ` · ${l.teto}` : '');
-    const aptidao = (a, ap) => {
-      const chave = `${a.id}:${ap.sigla}`;
-      const aberta = aptAjuda === chave;
-      return el('li', { class: 'apt' },
-        el('span', { class: 'apt-sigla' }, ap.sigla), el('span', { class: 'apt-nome' }, ap.nome), el('strong', { class: 'apt-valor' }, ap.valor),
-        el('button', { type: 'button', class: `apt-ajuda${aberta ? ' ativa' : ''}`, 'aria-expanded': String(aberta), 'aria-label': `O que é ${ap.nome}`, onclick: () => { aptAjuda = aberta ? null : chave; render(true); } }, '?'));
-    };
-    const detalhe = (a) => {
-      const ap = a.aptidoes.find((x) => `${a.id}:${x.sigla}` === aptAjuda);
-      return ap ? el('div', { class: 'apt-detalhe', role: 'note' },
-        el('strong', {}, `${ap.nome}: ${ap.valor}`), el('p', {}, ap.ajuda),
-        el('p', { class: 'suave' }, `De onde vem: ${fontesDe(ap)}.`),
-        el('p', { class: 'suave' }, 'Vestimenta: ainda não existe. Quando chegar, soma aqui como mais uma fonte.')) : null;
-    };
-    // Aba Atributos: à esquerda o herói com aura (cor e tamanho pelo total) e o radar; à direita as barras; embaixo o scouter.
+    // Aba Atributos: a janela de status (visaoStatus). Quem acabou de ganhar ponto aparece em `subiram` e a janela anima a promoção.
     const naAba = abaPerfil === 'atributos';
-    const soma = c.atributos.reduce((s, a) => s + a.valor, 0);
-    const subiram = naAba ? c.atributos.filter((a) => attrAnteriores.has(a.id) && a.valor > attrAnteriores.get(a.id)) : [];
-    const novasDe = (a) => (subiram.includes(a) ? [attrAnteriores.get(a.id), a.valor] : null);
-    const escanear = naAba && !scanFeito; if (escanear) scanFeito = true;
-    const reduzido = matchMedia('(prefers-reduced-motion: reduce)').matches;
-    // Conta de 0 até o número do texto (ex.: "+5 por turno", "12%", "300"); `atraso` espera antes de começar (o scan liga tudo em sequência).
-    const contar = (strong, texto, atraso = 0) => {
-      const m = /-?\d+(?:[.,]\d+)?/.exec(texto); if (!m || reduzido) return;
-      const dec = (m[0].split(/[.,]/)[1] ?? '').length, alvo = parseFloat(m[0].replace(',', '.')), sep = m[0].includes(',') ? ',' : '.';
-      const zero = texto.replace(m[0], (0).toFixed(dec).replace('.', sep)); strong.textContent = zero;
-      setTimeout(() => {
-        const ini = performance.now(), dur = 700 + Math.random() * 300;
-        const passo = (agora) => {
-          const f = Math.min(1, (agora - ini) / dur);
-          strong.textContent = texto.replace(m[0], (alvo * (1 - (1 - f) ** 3)).toFixed(dec).replace('.', sep)); if (f < 1) requestAnimationFrame(passo);
-        };
-        requestAnimationFrame(passo);
-      }, atraso);
-    };
-    // Coluna do personagem: a foto da ficha (avatar do Discord, ou a padrão) numa carta reta, aura de ki em chamas pelos quatro lados e, na abertura da aba, o scouter escaneando.
-    const heroi = (() => {
-      const { nomeAura, rgb, piso, proxima, efeitos } = auraDe(soma);
-      const palco = el('div', { class: `heroi-palco aura-${nomeAura}${subiram.length ? ' aura-pisca' : ''}` });
-      palco.style.setProperty('--aura-rgb', rgb);
-      const foto = el('img', { class: 'carta-foto', src: (c.avatar ?? '').replace('size=96', 'size=512') || ESFERA, alt: `Foto de ${c.nome}`, referrerpolicy: 'no-referrer' });
-      foto.addEventListener('error', () => { if (!foto.src.endsWith(ESFERA)) foto.src = ESFERA; }, { once: true });
-      const moldura = el('div', { class: 'carta-moldura' }, foto);
-      const poderTotal = poder.total.toLocaleString('pt-BR');
-      const leitura = el('div', { class: `scan-poder${escanear && !reduzido ? ' entra' : ''}` }, el('small', {}, 'PODER DE LUTA'), el('strong', {}, poderTotal));
-      if (escanear) contar(leitura.querySelector('strong'), poderTotal, 2500);
-      moldura.append(leitura);
-      if (escanear && !reduzido) moldura.append(el('div', { class: 'scan-mira', 'aria-hidden': 'true' },
-        el('i', { class: 'scan-linha' }), el('i', { class: 'canto c1' }), el('i', { class: 'canto c2' }), el('i', { class: 'canto c3' }), el('i', { class: 'canto c4' }),
-        el('span', { class: 'scan-txt t1' }, 'ANALISANDO ▮'), el('span', { class: 'scan-txt t2' }, 'KI LOCK 00:03'), el('span', { class: 'scan-txt t3' }, 'ID ' + String(c.nome).toUpperCase().slice(0, 10))));
-      palco.append(el('div', { class: 'aura' }), efeitos,
-        el('div', { class: 'carta-heroi' }, moldura,
-          el('div', { class: 'carta-nome' }, el('strong', {}, c.nome), el('small', {}, [c.raca, c.variante].filter(Boolean).join(' · ') + ` · NV ${c.nivel}`))));
-      const faltaTxt = proxima ? `Aura ${nomeAura} · ${soma} / ${proxima[2]} para a ${proxima[0]}` : `Aura ${nomeAura} · ${soma} · intensidade máxima`;
-      const pctAura = proxima ? Math.round(((soma - piso) / (proxima[2] - piso)) * 100) : 100;
-      const enche = el('span', { class: 'aura-cheia' }); enche.style.width = `${pctAura}%`;
-      const secao = el('section', { class: 'painel-corte heroi' },
-        el('div', { class: 'attr-cabeca' }, el('h2', {}, 'Presença de ki')),
-        palco,
-        el('div', { class: 'aura-info' }, el('p', {}, faltaTxt), el('div', { class: 'aura-barra', role: 'progressbar', 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-valuenow': pctAura, 'aria-label': 'Progresso para a próxima aura' }, enche)),
-        el('div', { class: 'radar-faixa' }, el('span', {}, 'Radar de poder'), el('span', { class: 'deco' }, 'SCAN 05/05')),
-        el('div', { class: 'heroi-radar' }, radarDe(c.atributos)));
-      secao.style.setProperty('--aura-rgb', rgb);
-      return secao;
-    })();
-    const segmentosNovos = (a) => {
-      const nova = novasDe(a);
-      return el('span', { class: 'segs', 'aria-hidden': 'true' }, Array.from({ length: maior }, (_, i) => {
-        const ehNova = nova && i >= nova[0] && i < nova[1];
-        const s = el('span', { class: `seg${i < a.valor ? ' on' : ''}${i === a.valor - 1 ? ' ponta' : ''}${ehNova ? ' nova' : ''}` });
-        if (ehNova && !reduzido) for (let k = 0; k < 9; k++) {
-          const f = el('i', { class: 'fagulha' }); const ang = (k / 9) * Math.PI * 2 + Math.random() * 0.5, d = 14 + Math.random() * 14;
-          f.style.setProperty('--dx', `${(Math.cos(ang) * d).toFixed(1)}px`); f.style.setProperty('--dy', `${(Math.sin(ang) * d - 4).toFixed(1)}px`); s.append(f);
-        }
-        return s;
-      }));
-    };
-    const subir = async (a, botao) => {
-      botao.disabled = true;
-      const r = await api('/api/attr', { atributo: a.id });
-      if (r.ok) { estado = r.state; render(true); } else { toast(r.erro ?? 'Não foi possível subir o atributo.', 'erro'); botao.disabled = false; await puxar(true); }
-    };
-    // Faixas inclinadas: ícone, nome, número grande, rank em letra, células, o que o atributo faz agora e o que o próximo ponto dá.
-    // Ao passar o mouse (ou focar) a faixa abre: descrição e as árvores que bebem desse atributo. Tudo vem dos dados que o servidor já manda.
-    const rankDe = (v) => (v >= 11 ? 'S' : v >= 9 ? 'A' : v >= 7 ? 'B' : v >= 5 ? 'C' : v >= 3 ? 'D' : v >= 1 ? 'E' : 'F');
-    const arvoresDe = (a) => (estado.trees ?? []).filter((t) => t.atributo === a.id).map((t) => t.nome.split(' · ').at(-1));
-    const faixa = (a, i) => {
-      const aberto = aptAbertas.has(a.id);
-      const usam = arvoresDe(a);
-      const valorEl = el('strong', { class: `atributo-valor${subiram.includes(a) ? ' pop' : ''}` }, String(a.valor));
-      const li = el('li', { class: `atributo faixa a-${a.id}${aberto ? ' aberto' : ''}${escanear && !reduzido ? ' scan-entra' : ''}`, 'data-sigla': a.sigla },
-        el('div', { class: 'faixa-corpo', 'data-sigla': a.sigla },
-          el('div', { class: 'faixa-id' }, ICONE_ATRIBUTO[a.id] ? icone(ICONE_ATRIBUTO[a.id]) : null,
-            el('div', {}, el('span', { class: 'faixa-nome' }, a.nome), el('small', { class: 'saldo-arv', title: 'Pontos para gastar nas árvores deste atributo' }, `árvores: ${a.saldoArvore} pt`))),
-          el('div', { class: 'faixa-num' },
-            valorEl,
-            el('span', { class: `faixa-rank rk-${rankDe(a.valor)}`, title: 'Rank do atributo: F, E, D, C, B, A, S' }, rankDe(a.valor))),
-          el('div', { class: 'faixa-meio' }, segmentosNovos(a),
-            el('p', { class: 'faixa-agora', title: a.aptidoes.map((ap) => `${ap.nome} ${ap.valor}`).join(' · ') }, el('b', {}, 'Agora'), a.aptidoes.slice(0, 2).map((ap) => `${ap.nome} ${ap.valor}`).join(' · '))),
-          el('div', { class: 'faixa-botoes' },
-            el('button', { type: 'button', class: 'mais-atributo', disabled: c.pontos < 1, 'aria-label': `Pôr 1 ponto em ${a.nome}`, title: c.pontos < 1 ? 'Sem pontos livres' : `Pôr 1 ponto em ${a.nome}`, onclick: (e) => subir(a, e.currentTarget) }, '+'),
-            el('button', { type: 'button', class: 'seta-atributo', 'aria-expanded': String(aberto), 'aria-label': `${aberto ? 'Fechar' : 'Abrir'} as aptidões de ${a.nome}`, onclick: () => alternar(a.id) }, icone('SETA')))),
-        el('div', { class: 'faixa-hover' }, el('div', {},
-          el('p', { class: 'faixa-prox' }, el('b', {}, 'Próximo ponto'), a.porPonto.join(' · ')),
-          el('p', {}, el('b', {}, a.sigla), ` ${a.resumo}.`),
-          usam.length ? el('p', {}, el('b', {}, 'Árvores que usam'), usam.slice(0, 5).join(' · ') + (usam.length > 5 ? ` · +${usam.length - 5}` : '')) : null)),
-        aberto ? el('div', { class: 'aptidoes' },
-          el('p', { class: 'suave pequeno' }, `${a.resumo}. Cada ponto: ${a.porPonto.join(' · ')}.`),
-          el('ul', { class: 'apts' }, a.aptidoes.map((ap) => aptidao(a, ap))), detalhe(a)) : null);
-      if (escanear && !reduzido) { li.style.setProperty('--atraso', `${0.55 + i * 0.4}s`); contar(valorEl, String(a.valor), (0.55 + i * 0.4) * 1000 + 150); }
-      return li;
-    };
-    const cartaoAtributos = el('section', { class: 'attr-painel' },
-      el('div', { class: 'attr-cabeca' }, el('h2', {}, 'Atributos'),
-        el('span', { class: `chip-livres${c.pontos > 0 ? ' tem' : ''}` }, c.pontos > 0 ? `Pontos livres: ${c.pontos}` : 'Sem pontos livres')),
-      el('p', { class: 'attr-regra' }, 'Cada ponto sobe o atributo (e o que ele dá na luta) e rende 1 ponto para gastar nas árvores dele.'),
-      el('ul', { class: 'lista-atributos' }, c.atributos.map(faixa)));
+    const subiram = naAba ? c.atributos.filter((a) => attrAnteriores.has(a.id) && a.valor > attrAnteriores.get(a.id)).map((a) => [a.id, attrAnteriores.get(a.id)]) : [];
+    const entrada = naAba && !scanFeito; if (entrada) scanFeito = true;
+    const atributos = naAba ? visaoStatus(c, { entrada, subiram }) : null;
     if (naAba) c.atributos.forEach((a) => attrAnteriores.set(a.id, a.valor));
-    // Scouter: painel verde translúcido com leitura digital; cada número é "escaneado" (conta rápido até o valor) na primeira abertura.
-    const iconeStatus = (nome) => (/vida/i.test(nome) ? 'CORACAO' : /ki|f[oô]lego/i.test(nome) ? 'CHAMA' : /iniciativa|movimento/i.test(nome) ? 'RAIO' : /dano|golpe|cr[ií]t|ataque/i.test(nome) ? 'PUNHO' : /defesa|resist|esquiva/i.test(nome) ? 'ESCUDO' : /chance|precis|meteoro|alcance/i.test(nome) ? 'OLHO' : 'ESTRELA');
-    const linhaStatus = (l) => {
-      const num = parseFloat(((/-?\d+(?:[.,]\d+)?/.exec(l.valor) ?? ['x'])[0]).replace(',', '.'));
-      const apagado = num === 0 && !l.fontes.length;
-      const valor = el('strong', {}, l.valor); if (escanear) contar(valor, l.valor, 2300);
-      return el('li', { class: `sc-linha${apagado ? ' apagado' : ''}${l.fontes.length ? ' bonus' : ''}` },
-        el('span', { class: 'sc-icone' }, icone(iconeStatus(l.nome))),
-        el('span', { class: 'sc-nome' }, l.nome, l.fontes.length || l.teto ? el('small', {}, [l.fontes.join(' · '), l.teto].filter(Boolean).join(' · ')) : null),
-        valor);
-    };
-    const scouter = el('section', { class: 'sc-painel' },
-      el('div', { class: 'attr-cabeca verde' }, el('h2', {}, 'Scouter'), el('span', { class: 'chip-livres tem' }, 'Scan completo')),
-      el('p', { class: 'sc-aviso' }, 'Não vêm dos atributos: só de passivas e traços (e de vestimentas, quando existirem). Cada número mostra a conta.'),
-      c.outros.map((g) => el('div', { class: 'sc-grupo' }, el('h3', {}, g.grupo), el('ul', { class: 'sc-lista' }, g.linhas.map(linhaStatus)))),
-      el('p', { class: 'sc-deco', 'aria-hidden': 'true' }, 'SCAN COMPLETE · UNIT 05 · ID 0xDB-Z'));
-    const atributos = el('div', { class: 'aba-atributos' }, el('div', { class: 'attr-layout' }, heroi, el('div', { class: 'coluna' }, cartaoAtributos, scouter)));
-
     const painel = abaPerfil === 'conquistas' ? el('div', { class: 'carta-aba' }, visaoConquistas(c)) : ({ carta: cartaAba, atributos, aparencia: visaoAparencia(c) }[abaPerfil] ?? cartaAba);
 
     return el('section', { class: 'perfil' }, banner,
@@ -1403,7 +1412,7 @@
   }
 
   // ---- Simulador: marca nós de qualquer árvore e mede o dano contra um alvo (o cálculo é do servidor, igual ao da luta) ----
-  const sim = { nos: new Set(), arvore: null, hp: 200, reducao: 0, esquiva: 0, forma: '', resultado: null, erro: null, espera: null };
+  const sim = { nos: new Set(), arvore: null, hp: 200, reducao: 0, esquiva: 0, bp: 0, forma: '', resultado: null, erro: null, espera: null };
   const ROTULO_BONUS = {
     danoPct: (v) => `+${v}% de dano`, fisicoPct: (v) => `+${v}% de dano físico`, vidaPct: (v) => `+${v}% de vida`, esquivaPct: (v) => `${v}% de esquiva`,
     reducaoPct: (v) => `−${v}% de dano recebido`, descontoPct: (v) => `−${v}% no custo de Ki`, movCasas: (v) => `+${v} casa de movimento`,
@@ -1433,6 +1442,8 @@
           el('option', { value: '' }, 'Nenhuma'), r.formas.map((f) => el('option', { value: f.id, selected: sim.forma === f.id }, f.nome)))) : null,
       bonus.length ? el('p', { class: 'bonus-sim' }, bonus.join(' · ')) : el('p', { class: 'suave' }, 'Nenhum bônus de passiva marcado.'),
       r.avisos.map((a) => el('p', { class: 'aviso-sim' }, icone('ERRO'), a)),
+      el('p', { class: 'resumo-sim', title: 'Estimativa pelo poder de luta: P = 1 / (1 + (BP do alvo / seu BP) ^ 1,25). A luta de verdade não usa o BP: depende das técnicas, dos atributos e da posição.' },
+        el('strong', {}, `Chance estimada de vitória: ${r.poder.vitoria.toLocaleString('pt-BR')}%`), ` (seu BP ${r.poder.jogador.toLocaleString('pt-BR')} contra ${r.poder.alvo.toLocaleString('pt-BR')}). Só uma estimativa.`),
       el('table', { class: 'tabela' },
         el('thead', {}, el('tr', {}, ['Golpe', 'Tipo', 'Custo', 'Dano', 'Esperado', 'Golpes para derrubar'].map((h) => el('th', { scope: 'col' }, h)))),
         el('tbody', {}, r.golpes.map((g) => el('tr', {}, el('th', { scope: 'row' }, g.nome), celula(g.rotulo), celula(g.custo), celula(String(g.dano), 'num'), celula(String(g.esperado), 'num'), celula(g.golpes == null ? '—' : String(g.golpes), 'num'))))),
@@ -1443,7 +1454,7 @@
   function recalcular(atraso = 250) {
     clearTimeout(sim.espera);
     sim.espera = setTimeout(async () => {
-      const r = await api('/api/simulate', { nos: [...sim.nos], forma: sim.forma || undefined, alvo: { hp: sim.hp, reducaoPct: sim.reducao, esquivaPct: sim.esquiva } });
+      const r = await api('/api/simulate', { nos: [...sim.nos], forma: sim.forma || undefined, alvo: { hp: sim.hp, reducaoPct: sim.reducao, esquivaPct: sim.esquiva, bp: sim.bp || undefined } });
       if (r.ok) { sim.resultado = r; sim.erro = null; if (sim.forma && !r.formas.some((f) => f.id === sim.forma)) sim.forma = ''; } else sim.erro = r.erro ?? 'Não foi possível simular.';
       const caixa = $('sim-res');
       if (caixa) pintarResultado(caixa);
@@ -1473,7 +1484,7 @@
       el('h1', {}, 'Simulador'),
       el('p', { class: 'suave' }, 'Marque habilidades de qualquer árvore (o que falta de requisito é marcado junto), escolha um alvo e veja o dano. Nada aqui compra ou grava.'),
       el('div', { class: 'sim-grade' }, painelNos,
-        el('div', { class: 'sim-painel' }, el('div', { class: 'sim-alvo' }, el('h2', {}, 'Alvo'), campo('Vida', 'hp', 1, 1000000), campo('Redução de dano (%)', 'reducao', 0, 90), campo('Esquiva (%)', 'esquiva', 0, 90)), caixa)));
+        el('div', { class: 'sim-painel' }, el('div', { class: 'sim-alvo' }, el('h2', {}, 'Alvo'), campo('Vida', 'hp', 1, 1000000), campo('Redução de dano (%)', 'reducao', 0, 90), campo('Esquiva (%)', 'esquiva', 0, 90), campo('BP do alvo (0 = igual)', 'bp', 0, 10000000)), caixa)));
   }
 
   // ---- Transição entre seções ------------------------------------------------------------------------------------------
@@ -1565,7 +1576,7 @@
 
   function render(forcar = false) {
     if (trans && !forcar) return; // sem redesenhar no meio da transição (o sync de 30 s espera)
-    const nova = JSON.stringify([estado, secao, arvoreAberta, selecionado, abaPerfil, [...aptAbertas], aptAjuda, vendoMapa]);
+    const nova = JSON.stringify([estado, secao, arvoreAberta, selecionado, abaPerfil, vendoMapa]);
     if (!forcar && nova === assinatura) return;
     assinatura = nova;
     desenhar();
